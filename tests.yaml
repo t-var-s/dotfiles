@@ -29,6 +29,8 @@ expectations:
     expect: Invalid Vim or tmux configurations are skipped before any destination replacement.
   - id: netrw-open-compatibility
     expect: In netrw v149 and current netrw, l expands a directory in tree view and opens a file with spaces in its name in a new tab. The initial netrw buffer maps Enter to search; reapplying its FileType mappings preserves the opening action on l.
+  - id: vim-ignores-modelines
+    expect: Opening a file whose modeline sets options leaves those options at the vimrc's values, while the same file without the vimrc applies them.
   - id: repeat-install
     expect: Identical configurations produce no changes, prompts or new backups; a changed payload offers an update.
   - id: safe-destinations

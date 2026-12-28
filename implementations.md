@@ -31,6 +31,8 @@ triggers Markdown settings. Tmux validation sources the candidate in its own
 uniquely named server, then shuts down that server. Application validation is a
 smoke test, not a proof of every interactive mapping or installed runtime build.
 
+Vim disables modelines, so options written inside an opened file are ignored. Modelines have repeatedly been a way for a crafted file to run commands on open, most recently through key codes in Vim before 9.2.1608 (CVE-2026-160591, GHSA-f7c2-f595-5frh), and the Vim 7.4 targets cannot be assumed patched. A trusted file's modeline can still be applied by hand with :setlocal modeline followed by :e.
+
 Netrw navigation uses `<Plug>NetrwLocalBrowseCheck` when available. Older netrw
 releases, including v149, lack that action, so the Vim configuration copies the
 buffer's native Enter mapping onto `l` before replacing Enter with search. The

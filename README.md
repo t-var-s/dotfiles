@@ -130,6 +130,7 @@ bash scripts/build.sh
 shellcheck -s bash scripts/build.sh installer/install.sh installer/restore.sh dist/install.sh
 python3 tests/test_installer.py
 python3 tests/test_tmux.py
+python3 tests/test_vim.py
 ```
 
 The integration tests use Python's standard library and real Vim/tmux binaries,
@@ -142,3 +143,5 @@ alone is not evidence that those old binaries were tested.
 The tmux tests exercise real key bindings through an attached terminal in a
 separate server and temporary home. To check another existing tmux binary, run
 `TMUX_BINARY=/path/to/tmux python3 tests/test_tmux.py`.
+
+The Vim tests open files with the real Vim found on the path, or VIM_BINARY, using the vimrc and a temporary home.
