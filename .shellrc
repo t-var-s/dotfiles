@@ -1,0 +1,22 @@
+# Shell definitions for Bash 3.2+ and zsh 5.0+, merged as one block into both
+# ~/.bashrc and ~/.zshrc. Each shell parses every section, including the one it
+# never runs, so keep all of it valid in both. Test for a command or feature
+# before relying on it, and silence the options an older shell does not know.
+
+# ---- common ----
+# Definitions that mean the same thing in both shells.
+if command -v vim >/dev/null 2>&1; then
+  export EDITOR=vim VISUAL=vim
+fi
+
+# ---- bash ----
+if [ -n "${BASH_VERSION:-}" ]; then
+  shopt -s nocaseglob
+  # Changing directory by typing its name needs Bash 4.0.
+  shopt -s autocd 2>/dev/null || :
+fi
+
+# ---- zsh ----
+if [ -n "${ZSH_VERSION:-}" ]; then
+  setopt NO_CASE_GLOB AUTO_CD
+fi

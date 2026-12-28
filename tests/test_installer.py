@@ -15,6 +15,9 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+BLOCK_BEGIN = (b"# ---- dotfiles: begin managed block ----\n"
+               b"# Replaced by the dotfiles installer on update; keep local settings outside.\n")
+BLOCK_END = b"# ---- dotfiles: end managed block ----\n"
 
 
 def run_terminal(command, home, answers=(), env_extra=None, before_answer=None):
@@ -86,12 +89,12 @@ class InstallerTests(unittest.TestCase):
         (cls.run_tmp / ".codex-task-temp").touch()
         cls.project = cls.run_tmp / "project"
         cls.project.mkdir()
-        for filename in (".vimrc", ".tmux.conf", ".gitignore"):
+        for filename in (".vimrc", ".tmux.conf", ".shellrc", ".gitignore"):
             shutil.copy2(ROOT / filename, cls.project / filename)
         for directory in ("installer", "scripts"):
             shutil.copytree(ROOT / directory, cls.project / directory)
         subprocess.run(["git", "init", "-q", str(cls.project)], check=True)
-        subprocess.run(["git", "add", ".gitignore", ".vimrc", ".tmux.conf", "installer", "scripts"],
+        subprocess.run(["git", "add", ".gitignore", ".vimrc", ".tmux.conf", ".shellrc", "installer", "scripts"],
                        cwd=cls.project, check=True)
         subprocess.run(["git", "-c", "user.name=Installer Test", "-c", "user.email=installer-test@example.invalid",
                         "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture sources"],
@@ -134,23 +137,33 @@ class InstallerTests(unittest.TestCase):
     def assert_installed(self, name):
         self.assertEqual((self.home / name).read_bytes(), (self.project / name).read_bytes())
 
+    def block(self):
+        return BLOCK_BEGIN + (self.project / ".shellrc").read_bytes() + BLOCK_END
+
+    def restore(self, backup, answers=()):
+        return run_terminal("/bin/bash " + shlex.quote(str(backup / "restore.sh")), self.home, answers)
+
     def test_fresh_install_repeat_and_restore(self):
-        status, output = self.install(["y", "y", "y"])
+        status, output = self.install(["y", "y", "y", "y", "y"])
         self.assertEqual(status, 0, output)
         self.assert_installed(".vimrc")
         self.assert_installed(".tmux.conf")
+        for name in (".bashrc", ".zshrc"):
+            self.assertEqual((self.home / name).read_bytes(), self.block())
         self.assertEqual((self.home / ".vimrc").stat().st_mode & 0o777, 0o600)
         backups = self.backups()
         self.assertEqual(len(backups), 1)
         status, output = self.install()
         self.assertEqual(status, 0, output)
-        self.assertEqual(output.count("Already up to date."), 2)
+        self.assertEqual(output.count("Already up to date."), 4)
         self.assertEqual(self.backups(), backups)
         command = "/bin/bash " + shlex.quote(str(backups[0] / "restore.sh"))
         status, output = run_terminal(command, self.home, ["y"])
         self.assertEqual(status, 0, output)
         self.assertFalse((self.home / ".vimrc").exists())
         self.assertFalse((self.home / ".tmux.conf").exists())
+        self.assertFalse((self.home / ".bashrc").exists())
+        self.assertFalse((self.home / ".zshrc").exists())
         status, output = run_terminal(command, self.home)
         self.assertEqual(status, 0, output)
         self.assertIn("Nothing to restore", output)
@@ -159,7 +172,7 @@ class InstallerTests(unittest.TestCase):
         original = b'" local configuration\nset number\n'
         (self.home / ".vimrc").write_bytes(original)
         (self.home / ".vimrc").chmod(0o640)
-        status, output = self.install(["y", "y", "n", "y"])
+        status, output = self.install(["y", "y", "n", "n", "n", "y"])
         self.assertEqual(status, 0, output)
         self.assertIn('-" local configuration', output)
         self.assert_installed(".vimrc")
@@ -173,10 +186,10 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual((self.home / ".vimrc").stat().st_mode & 0o777, 0o640)
 
     def test_cancel_and_default_no(self):
-        status, output = self.install(["y", "y", ""])
+        status, output = self.install(["y", "y", "y", "y", ""])
         self.assertEqual(status, 0, output)
         self.assertEqual(list(self.home.iterdir()), [])
-        status, output = self.install(["", ""])
+        status, output = self.install(["", "", "", ""])
         self.assertEqual(status, 0, output)
         self.assertEqual(list(self.home.iterdir()), [])
 
@@ -197,7 +210,7 @@ class InstallerTests(unittest.TestCase):
         outside.write_text("keep me\n")
         (self.home / ".vimrc").symlink_to(outside)
         (self.home / ".tmux.conf").mkdir()
-        status, output = self.install()
+        status, output = self.install(["n", "n"])
         self.assertEqual(status, 0, output)
         self.assertEqual(output.count("symlink or non-file"), 2)
         self.assertEqual(outside.read_text(), "keep me\n")
@@ -207,16 +220,16 @@ class InstallerTests(unittest.TestCase):
         original = self.home / ".vimrc"
         original.write_text('" initial\n')
         def edit(index):
-            if index == 3:
+            if index == 5:
                 original.write_text('" edited during review\n')
-        status, output = self.install(["n", "y", "n", "y"], before_answer=edit)
+        status, output = self.install(["n", "y", "n", "n", "n", "y"], before_answer=edit)
         self.assertNotEqual(status, 0, output)
         self.assertIn("changed during review", output)
         self.assertEqual(original.read_text(), '" edited during review\n')
         self.assertEqual(self.backups(), [])
 
     def test_restore_refuses_later_local_edits(self):
-        status, output = self.install(["y", "y", "y"])
+        status, output = self.install(["y", "y", "y", "y", "y"])
         self.assertEqual(status, 0, output)
         (self.home / ".vimrc").write_text('" new local edit\n')
         backup = self.backups()[0]
@@ -231,7 +244,7 @@ class InstallerTests(unittest.TestCase):
         fake_vim = fake_bin / "vim"
         fake_vim.write_text('#!/bin/sh\nprintf "VIM - Vi IMproved 7.3\\n"\n')
         fake_vim.chmod(0o755)
-        status, output = self.install(["y", "y"], env_extra={"PATH": str(fake_bin) + ":" + os.environ["PATH"]})
+        status, output = self.install(["y", "n", "n", "y"], env_extra={"PATH": str(fake_bin) + ":" + os.environ["PATH"]})
         self.assertEqual(status, 0, output)
         self.assertIn("requires 7.4", output)
         self.assertFalse((self.home / ".vimrc").exists())
@@ -241,12 +254,16 @@ class InstallerTests(unittest.TestCase):
         fake_bin = self.home.parent / "bin"
         fake_bin.mkdir()
         for name in ("vim", "uname", "mktemp", "touch", "cat", "sed", "cp", "cmp",
-                     "diff", "mkdir", "date", "mv", "rm", "rmdir", "dirname"):
+                     "diff", "mkdir", "date", "mv", "rm", "rmdir", "dirname", "head", "tail"):
             (fake_bin / name).symlink_to(shutil.which(name))
-        status, output = self.install(["y", "y"], env_extra={"PATH": str(fake_bin)})
+        status, output = self.install(["y", "y", "y"], env_extra={"PATH": str(fake_bin)})
         self.assertEqual(status, 0, output)
         self.assertIn("tmux is not installed", output)
+        self.assertIn("zsh is not installed", output)
         self.assert_installed(".vimrc")
+        # Bash is the shell running the installer, so it needs no PATH entry.
+        self.assertEqual((self.home / ".bashrc").read_bytes(), self.block())
+        self.assertFalse((self.home / ".zshrc").exists())
         self.assertFalse((self.home / ".tmux.conf").exists())
 
     def test_tmux_minimum_version_boundary(self):
@@ -270,7 +287,7 @@ class InstallerTests(unittest.TestCase):
                         f'  exec {shlex.quote(real_tmux)} "$@"\nfi\n'
                     )
                     fake_tmux.chmod(0o755)
-                    answers = ["y", "y"] if version == "1.7" else ["n", "y", "y"]
+                    answers = ["y", "n", "n", "y"] if version == "1.7" else ["n", "y", "n", "n", "y"]
                     status, output = self.install(answers, env_extra={
                         "PATH": str(fake_bin) + ":" + os.environ["PATH"]
                     })
@@ -297,7 +314,7 @@ class InstallerTests(unittest.TestCase):
             f'exec {shlex.quote(shutil.which("mv"))} "$@"\n'
         )
         fake_mv.chmod(0o755)
-        status, output = self.install(["n", "y", "y", "y"],
+        status, output = self.install(["n", "y", "y", "n", "n", "y"],
                                       env_extra={"PATH": str(fake_bin) + ":" + os.environ["PATH"]})
         self.assertNotEqual(status, 0, output)
         self.assertIn("Restore completed replacements", output)
@@ -313,11 +330,12 @@ class InstallerTests(unittest.TestCase):
         outside = self.home.parent / "outside"
         outside.mkdir()
         (self.home / ".dotfiles-backups").symlink_to(outside)
-        status, output = self.install(["y", "y", "y"])
+        status, output = self.install(["y", "y", "y", "y", "y"])
         self.assertNotEqual(status, 0, output)
         self.assertIn("Backup directory must not be a symlink", output)
         self.assertFalse((self.home / ".vimrc").exists())
         self.assertFalse((self.home / ".tmux.conf").exists())
+        self.assertFalse((self.home / ".zshrc").exists())
         self.assertEqual(list(outside.iterdir()), [])
 
     def test_invalid_config_skipped(self):
@@ -326,11 +344,191 @@ class InstallerTests(unittest.TestCase):
         try:
             source.write_text("ThisIsNotAVimCommand\n")
             self.build()
-            status, output = self.install(["y", "y"])
+            status, output = self.install(["y", "n", "n", "y"])
             self.assertEqual(status, 0, output)
             self.assertIn("could not validate", output)
             self.assertFalse((self.home / ".vimrc").exists())
             self.assert_installed(".tmux.conf")
+        finally:
+            source.write_bytes(original)
+            self.build()
+
+    def test_invalid_shell_definitions_skipped(self):
+        source = self.project / ".shellrc"
+        original = source.read_bytes()
+        (self.home / ".zshrc").write_text("export LOCAL=1\n")
+        try:
+            source.write_text("if true; then\n")
+            self.build()
+            status, output = self.install(["y", "y", "y"])
+            self.assertEqual(status, 0, output)
+            self.assertEqual(output.count("could not validate"), 2)
+            self.assertIn("syntax error", output)
+            self.assertIn("parse error", output)
+            self.assertFalse((self.home / ".bashrc").exists())
+            self.assertEqual((self.home / ".zshrc").read_text(), "export LOCAL=1\n")
+            self.assert_installed(".vimrc")
+            self.assert_installed(".tmux.conf")
+        finally:
+            source.write_bytes(original)
+            self.build()
+
+    def test_zsh_version_and_parse_failure_skip_only_its_block(self):
+        # Bash accepts the real definitions; a stand-in zsh is too old or rejects them.
+        for version, message in (("4.3.11", "requires 5.0 or newer"), ("5.0.2", "simulated parse error")):
+            with self.subTest(version=version):
+                fake_bin = self.home.parent / ("bin-" + version)
+                fake_bin.mkdir()
+                fake_zsh = fake_bin / "zsh"
+                fake_zsh.write_text(
+                    f'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "zsh {version} (fake)"; exit 0; fi\n'
+                    'echo "zsh: simulated parse error" >&2\nexit 1\n'
+                )
+                fake_zsh.chmod(0o755)
+                status, output = self.install(["n", "n", "n"], env_extra={
+                    "PATH": str(fake_bin) + ":" + os.environ["PATH"]
+                })
+                self.assertEqual(status, 0, output)
+                self.assertIn("bash ", output)
+                self.assertIn(message, output)
+                self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_block_merges_into_existing_startup_files(self):
+        bashrc, zshrc = self.home / ".bashrc", self.home / ".zshrc"
+        bashrc.write_bytes(b"export LOCAL=1")  # No final newline.
+        bashrc.chmod(0o640)
+        zshrc.write_bytes(b"export LOCAL=1\n\n")  # Already ends in a blank line.
+        status, output = self.install(["n", "n", "n", "y", "y", "y", "y"])
+        self.assertEqual(status, 0, output)
+        self.assertIn("Only the marked block is added or replaced", output)
+        self.assertIn("+# ---- common ----", output)
+        self.assertNotIn("-export LOCAL=1", output.replace("\r", ""))
+        for path in (bashrc, zshrc):
+            self.assertEqual(path.read_bytes(), b"export LOCAL=1\n\n" + self.block())
+        self.assertEqual(bashrc.stat().st_mode & 0o777, 0o640)
+        status, output = self.install(["n", "n"])
+        self.assertEqual(status, 0, output)
+        self.assertEqual(output.count("Already up to date."), 2)
+        # An untouched file is restored to its exact original bytes.
+        status, output = self.restore(self.backups()[0], ["y"])
+        self.assertEqual(status, 0, output)
+        self.assertEqual(bashrc.read_bytes(), b"export LOCAL=1")
+        self.assertEqual(zshrc.read_bytes(), b"export LOCAL=1\n\n")
+
+    def test_block_update_keeps_surrounding_edits_and_restores_block_only(self):
+        source = self.project / ".shellrc"
+        original = source.read_bytes()
+        zshrc = self.home / ".zshrc"
+        zshrc.write_bytes(b"before\n")
+        try:
+            status, output = self.install(["n", "n", "n", "n", "y", "y"])
+            self.assertEqual(status, 0, output)
+            first_block = self.block()
+            # A tool appends its own settings after installation.
+            zshrc.write_bytes(zshrc.read_bytes() + b"after\n")
+            source.write_bytes(original + b"alias updated=true\n")
+            self.build()
+            status, output = self.install(["n", "n", "n", "y", "y", "y"])
+            self.assertEqual(status, 0, output)
+            self.assertIn("+alias updated=true", output)
+            self.assertEqual(zshrc.read_bytes(), b"before\n\n" + self.block() + b"after\n")
+            first, second = sorted(self.backups(), key=lambda run: (run / "revision").stat().st_mtime_ns)
+            # Unchanged since the update: back to the exact bytes it replaced.
+            status, output = self.restore(second, ["y"])
+            self.assertEqual(status, 0, output)
+            self.assertEqual(zshrc.read_bytes(), b"before\n\n" + first_block + b"after\n")
+            # Changed since the first installation: only its block is removed.
+            status, output = self.restore(first, ["y"])
+            self.assertEqual(status, 0, output)
+            self.assertIn("marked block only", output)
+            self.assertEqual(zshrc.read_bytes(), b"before\n\nafter\n")
+            status, output = self.restore(first)
+            self.assertEqual(status, 0, output)
+            self.assertIn("Nothing to restore", output)
+        finally:
+            source.write_bytes(original)
+            self.build()
+
+    def test_block_restore_puts_back_the_block_it_replaced(self):
+        source = self.project / ".shellrc"
+        original = source.read_bytes()
+        bashrc = self.home / ".bashrc"
+        try:
+            status, output = self.install(["n", "n", "y", "n", "y"])
+            self.assertEqual(status, 0, output)
+            first_block = self.block()
+            self.assertEqual(bashrc.read_bytes(), first_block)
+            source.write_bytes(original + b"alias updated=true\n")
+            self.build()
+            status, output = self.install(["n", "n", "n", "y", "n", "y"])
+            self.assertEqual(status, 0, output)
+            bashrc.write_bytes(b"top\n" + bashrc.read_bytes() + b"bottom\n")
+            first, second = sorted(self.backups(), key=lambda run: (run / "revision").stat().st_mtime_ns)
+            status, output = self.restore(second, ["y"])
+            self.assertEqual(status, 0, output)
+            self.assertEqual(bashrc.read_bytes(), b"top\n" + first_block + b"bottom\n")
+            # The file was created by the first run, but it now holds local lines.
+            status, output = self.restore(first, ["y"])
+            self.assertEqual(status, 0, output)
+            self.assertEqual(bashrc.read_bytes(), b"top\nbottom\n")
+            self.assertEqual(list((first / "removed").iterdir()), [])
+        finally:
+            source.write_bytes(original)
+            self.build()
+
+    def test_block_restore_refuses_edits_inside_the_block(self):
+        status, output = self.install(["y", "n", "y", "n", "y"])
+        self.assertEqual(status, 0, output)
+        bashrc = self.home / ".bashrc"
+        edited = bashrc.read_bytes().replace(b"shopt -s nocaseglob", b"shopt -u nocaseglob") + b"local\n"
+        self.assertNotEqual(edited, bashrc.read_bytes() + b"local\n")
+        bashrc.write_bytes(edited)
+        status, output = self.restore(self.backups()[0])
+        self.assertNotEqual(status, 0, output)
+        self.assertIn(".bashrc changed since installation", output)
+        self.assertEqual(bashrc.read_bytes(), edited)
+        self.assert_installed(".vimrc")
+        # Removing the block by hand leaves nothing of this run in the file.
+        bashrc.write_bytes(b"local\n")
+        status, output = self.restore(self.backups()[0], ["y"])
+        self.assertEqual(status, 0, output)
+        self.assertEqual(bashrc.read_bytes(), b"local\n")
+        self.assertFalse((self.home / ".vimrc").exists())
+
+    def test_damaged_block_markers_are_skipped(self):
+        begin, end = BLOCK_BEGIN.splitlines(keepends=True)[0], BLOCK_END
+        for name, damaged in (("unpaired", b"local\n" + begin + b"alias x=y\n"),
+                              ("repeated", begin + end + begin + end),
+                              ("reversed", end + b"alias x=y\n" + begin)):
+            with self.subTest(markers=name):
+                for rc in (".bashrc", ".zshrc"):
+                    (self.home / rc).write_bytes(damaged)
+                status, output = self.install(["n", "n"])
+                self.assertEqual(status, 0, output)
+                self.assertEqual(output.count("repeated or unpaired block markers"), 2)
+                for rc in (".bashrc", ".zshrc"):
+                    self.assertEqual((self.home / rc).read_bytes(), damaged)
+        self.assertEqual(self.backups(), [])
+
+    def test_edit_to_startup_file_during_review_aborts(self):
+        zshrc = self.home / ".zshrc"
+        zshrc.write_text("before\n")
+        def edit(index):
+            if index == 5:
+                zshrc.write_text("before\nadded during review\n")
+        status, output = self.install(["n", "n", "n", "n", "y", "y"], before_answer=edit)
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("changed during review", output)
+        self.assertEqual(zshrc.read_text(), "before\nadded during review\n")
+        self.assertEqual(self.backups(), [])
+
+    def test_build_rejects_block_marker_in_shell_definitions(self):
+        source = self.project / ".shellrc"
+        original = source.read_bytes()
+        try:
+            source.write_bytes(original + BLOCK_END)
+            result = self.build(expected=1)
+            self.assertIn("contains a block marker line", result.stderr)
         finally:
             source.write_bytes(original)
             self.build()
@@ -349,7 +547,7 @@ class InstallerTests(unittest.TestCase):
             self.build()
             self.assertEqual((self.project / "dist/web/toolbox.js").read_bytes(), (web / "toolbox.js").read_bytes())
             self.assertNotIn(b"window.exampleToolbox", (self.project / "dist/install.sh").read_bytes())
-            status, output = self.install(["n", "n", "y", "y"])
+            status, output = self.install(["n", "n", "n", "n", "y", "y"])
             self.assertEqual(status, 0, output)
             self.assertEqual((self.home / ".config/example/config").read_bytes(), (self.project / "extra.conf").read_bytes())
         finally:
@@ -367,7 +565,7 @@ class InstallerTests(unittest.TestCase):
         try:
             manifest.write_bytes(original + b"extra\t.vimrc\t.config/example/config\tnone\t-\n")
             self.build()
-            status, output = self.install(["n", "n"])
+            status, output = self.install(["n", "n", "n", "n"])
             self.assertEqual(status, 0, output)
             self.assertIn("symlink or non-file", output)
             self.assertEqual(list(outside.iterdir()), [])

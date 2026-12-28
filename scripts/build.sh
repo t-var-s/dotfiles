@@ -62,7 +62,7 @@ while IFS=$'\t' read -r id source destination validator minimum extra || [ -n "$
   done < "$build_tmp/manifest.tsv"
   case "$destination" in .dotfiles-backups|.dotfiles-backups/*) fail 'Reserved backup path' ;; esac
   case "$validator" in
-    vim|tmux) [[ "$minimum" =~ ^[0-9]+\.[0-9]+$ ]] || fail "Invalid minimum version for $id" ;;
+    vim|tmux|bash|zsh) [[ "$minimum" =~ ^[0-9]+\.[0-9]+$ ]] || fail "Invalid minimum version for $id" ;;
     none) [ "$minimum" = '-' ] || fail 'Use - for the minimum with validator none' ;;
     *) fail "Unknown validator: $validator" ;;
   esac
@@ -70,6 +70,10 @@ while IFS=$'\t' read -r id source destination validator minimum extra || [ -n "$
   # Quoted heredocs represent text files exactly when they end in a newline.
   [ ! -s "$source" ] || [ -z "$(tail -c 1 "$source")" ] || fail "$source must end in a newline"
   [ "$(tr -d '\000' < "$source" | wc -c)" -eq "$(wc -c < "$source")" ] || fail "$source contains NUL bytes"
+  # Shell payloads are wrapped in block markers; they must not contain one.
+  case "$validator" in bash|zsh)
+    if grep -Eq '^# ---- dotfiles: (begin|end) managed block ----$' "$source"; then fail "$source contains a block marker line"; fi ;;
+  esac
   ids="$ids$id|"
   revision_sources+=("$source")
   printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$source" "$destination" "$validator" "$minimum" >> "$build_tmp/manifest.tsv"

@@ -27,6 +27,18 @@ expectations:
     expect: Reload, h/j/k/l pane navigation and prefix-z zoom work on tmux 1.8 and current tmux; reloading does not create panes or change the layout.
   - id: candidate-validation
     expect: Invalid Vim or tmux configurations are skipped before any destination replacement.
+  - id: shell-definitions
+    expect: The shell definitions parse and load without output in Bash 3.2 and in zsh, including under set -e and set -u and when loaded twice. Each shell applies the common section and its own section, and never runs the other shell's section.
+  - id: shell-validation
+    expect: The bash row checks the Bash running the installer, even when PATH has no bash; the zsh row needs zsh 5.0 or newer on the path. Each parses the definitions without executing them. A missing, old or rejecting shell skips only its own startup file.
+  - id: shell-block-merge
+    expect: The definitions go into one comment-delimited block of ~/.bashrc and ~/.zshrc. A missing file is created with only the block; an existing file gets it appended after a blank line, or replaced where it stands, with every byte outside the markers and the file's permissions unchanged. Reinstalling the same definitions changes nothing.
+  - id: shell-block-markers
+    expect: A startup file with repeated, unpaired or reversed markers is skipped unchanged; the build rejects shell definitions that contain a marker line.
+  - id: shell-block-concurrent-edit
+    expect: An edit made to a startup file between review and replacement aborts the installation and is preserved, rather than being lost from the merged copy.
+  - id: shell-block-restore
+    expect: A startup file unchanged since installation is restored to its exact original bytes, or removed if the installer created it. One edited outside its block has only the block put back to what that installation replaced, or removed, keeping the later edits. An edit inside the block stops restoration; a block already deleted by hand needs none.
   - id: netrw-open-compatibility
     expect: In netrw v149 and current netrw, l expands a directory in tree view and opens a file with spaces in its name in a new tab. The initial netrw buffer maps Enter to search; reapplying its FileType mappings preserves the opening action on l.
   - id: vim-ignores-modelines
@@ -47,4 +59,7 @@ expectations:
     expect: A failure during replacement reports a restore command capable of undoing completed changes.
   - id: target-machine-validation
     expect: Actual Vim 7.4 and tmux 1.8 binaries on target machines accept the configs and their key bindings behave as documented.
+    status: pending
+  - id: shell-target-machine-validation
+    expect: Older zsh releases and Bash 4+ on target machines load the shell definitions without errors.
     status: pending

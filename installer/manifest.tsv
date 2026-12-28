@@ -1,3 +1,5 @@
 # id	source	home-relative destination	validator	minimum version
 vim	.vimrc	.vimrc	vim	7.4
 tmux	.tmux.conf	.tmux.conf	tmux	1.8
+bash	.shellrc	.bashrc	bash	3.2
+zsh	.shellrc	.zshrc	zsh	5.0
