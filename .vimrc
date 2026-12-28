@@ -180,6 +180,7 @@ function! s:NetrwMappings()
   nnoremap <buffer> mm :echo "vimrc set up for read only"<CR>
   nnoremap <buffer> mc :echo "vimrc set up for read only"<CR>
   nnoremap <buffer> mx :echo "vimrc set up for read only"<CR>
+  nnoremap <buffer> mX :echo "vimrc set up for read only"<CR>
 endfunction
 
 " Open lazygit in netrw's directory, or beside the current file.
