@@ -1,6 +1,6 @@
 " Use Vim defaults before applying custom settings and mappings.
 set nocompatible
-" Ignore options embedded in opened files; see implementations.md.
+" Ignore options embedded in opened files.
 set nomodeline
 
 " This file and its PT-PT mappings are UTF-8, including on older systems.
