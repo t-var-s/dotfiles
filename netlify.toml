@@ -1,9 +1,9 @@
 [build]
   command = "bash scripts/build.sh"
   publish = "dist"
-  # Exit 0 skips the build; missing history or any other change builds normally.
+  # Exit 0 skips the build; see the ignore command in implementations.md.
   ignore = '''
-    if [ -n "${CACHED_COMMIT_REF:-}" ] && [ -n "${COMMIT_REF:-}" ]; then
+    if [ -n "${CACHED_COMMIT_REF:-}" ] && [ -n "${COMMIT_REF:-}" ] && [ "$CACHED_COMMIT_REF" != "$COMMIT_REF" ]; then
       git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- . ':(top,exclude)README.md' && exit 0
     fi
     exit 1

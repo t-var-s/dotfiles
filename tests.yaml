@@ -1,6 +1,6 @@
 expectations:
   - id: readme-only-build-skip
-    expect: Netlify skips root README-only changes; other changes and missing or invalid comparison history allow the build.
+    expect: Netlify skips root README-only changes between two different commits; other changes, including a nested README or a new path, and missing, identical or invalid comparison references allow the build.
   - id: source-revision
     expect: The installer reports its Git revision; a dirty suffix reflects changed installer inputs, not unrelated build-service files.
   - id: self-contained-build

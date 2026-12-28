@@ -20,9 +20,11 @@ sentinels, and copies Git-tracked `web/` assets into a separate `/web/` namespac
 Remote installation needs no Git checkout or subsequent network request.
 
 Netlify's ignore command compares `CACHED_COMMIT_REF` with `COMMIT_REF`, excluding
-only the root `README.md`. A README-only change (or no effective change) skips
+only the root `README.md`. A README-only change between two different commits skips
 the build. Any other change, including new paths, triggers it. Missing references
 or Git comparison failures explicitly return 1 so deployment can proceed.
+
+Identical references also build, because they carry no comparison history. Netlify can pass the commit being built as `CACHED_COMMIT_REF`, apparently when no build cache is available. The push of 707a1f2, almost three months after the previous build, was cancelled as "no content change" although it differed from the published 0032fe1 in .vimrc and .shellrc, which leaves identical references as the only way the old command could exit 0. A manual retry of an already built commit therefore builds again.
 
 The runtime targets Bash 3.2, Vim 7.4 and tmux 1.8. Vim settings guard clipboard
 features and declare UTF-8 encoding. Version checks precede candidate validation.

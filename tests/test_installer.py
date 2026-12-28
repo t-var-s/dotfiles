@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import time
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -614,6 +615,56 @@ class InstallerTests(unittest.TestCase):
         finally:
             source.write_bytes(original)
             self.build()
+
+    def test_netlify_ignore_skips_only_readme_changes_between_commits(self):
+        """tests.yaml: readme-only-build-skip"""
+        ignore = tomllib.loads((ROOT / "netlify.toml").read_text())["build"]["ignore"]
+        repo = self.run_tmp / "ignore-repo"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.run(
+                ["git", "-c", "user.name=Ignore Test", "-c", "user.email=ignore-test@example.invalid",
+                 "-c", "commit.gpgsign=false", *args],
+                cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+        def commit(path, text):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text(text)
+            git("add", path)
+            git("commit", "-qm", f"change {path}")
+            return git("rev-parse", "HEAD")
+
+        def ignore_exit(cached, current):
+            env = {key: value for key, value in os.environ.items()
+                   if key not in ("CACHED_COMMIT_REF", "COMMIT_REF")}
+            if cached is not None:
+                env["CACHED_COMMIT_REF"] = cached
+            if current is not None:
+                env["COMMIT_REF"] = current
+            return subprocess.run(["/bin/bash", "-c", ignore], cwd=repo, env=env,
+                                  capture_output=True).returncode
+
+        git("init", "-q")
+        base = commit(".vimrc", "set nocompatible\n")
+        readme = commit("README.md", "notes\n")
+        nested_readme = commit("web/README.md", "web notes\n")
+        source = commit(".vimrc", "set nocompatible\nset hidden\n")
+        new_path = commit("web/tool.html", "<p>tool</p>\n")
+
+        self.assertEqual(ignore_exit(base, readme), 0)
+        for cached, current in (
+            (readme, nested_readme),
+            (nested_readme, source),
+            (source, new_path),
+            (base, new_path),
+            (new_path, new_path),
+            (None, new_path),
+            (new_path, None),
+            ("0" * 40, new_path),
+        ):
+            with self.subTest(cached=cached, current=current):
+                self.assertEqual(ignore_exit(cached, current), 1)
 
     def test_manifest_rejects_traversal_duplicates_and_overlap(self):
         manifest = self.project / "installer/manifest.tsv"
